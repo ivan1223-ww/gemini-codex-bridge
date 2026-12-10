@@ -1,0 +1,93 @@
+name: Desktop installers
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional release tag, e.g. v0.6.0 (main branch only)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r desktop-requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python build_desktop.py
+      - name: Build DMG and launch from mounted image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          test "$(uname -m)" = arm64
+          bash packaging/macos.sh
+          mountpoint=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" dist/*.dmg
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          python packaging/check_install.py "$mountpoint/GeminiCodex.app/Contents/MacOS/GeminiCodex"
+      - name: Install on Windows and exercise installed connector
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $compiler packaging/windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dest = Join-Path $env:RUNNER_TEMP '安装 测试\Gemini Codex'
+          $installer = (Resolve-Path dist/GeminiCodex-Windows-x64-Setup.exe).Path
+          $p = Start-Process $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          python packaging/check_install.py (Join-Path $dest 'GeminiCodex.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $p = Start-Process (Join-Path $dest 'unins000.exe') -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*-Setup.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish verified installers
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.version != '')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Create release with SHA-256 checksums
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum *.dmg *-Setup.exe > SHA256SUMS.txt
+          gh release create "$VERSION" --target "$SOURCE_COMMIT" --title "Gemini + Codex $VERSION" \
+            --notes 'macOS（Apple 芯片）请选择 DMG，Windows（x64）请选择 Setup.exe。两个安装包均通过安装后本地 MCP 通信测试。本版本未进行 Apple 公证或 Windows 代码签名。' \
+            ./*.dmg ./*-Setup.exe SHA256SUMS.txt

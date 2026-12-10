@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv*/
+build/
+dist/
+*.sqlite*
+*.db
+.env*
+*.log
+# Private development notes and the separate historical CLI are outside this distribution.
+AUDIT-*.md
+CLI-local.md
+bridge.py
+jobs.py
+repository.py
+tests/test_bridge.py
