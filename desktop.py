@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QStyle, QStyledItemDelegate, QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from desktop_protocol import GEMINI_COLLABORATION
 from desktop_service import DesktopService
 from native_chats import workspace_groups
 
@@ -629,7 +630,8 @@ class Window(QMainWindow):
         code = self.native.issue(identifier)
         QApplication.clipboard().setText(
             f"请用 Gemini + Codex 的 bind_chat 验证口令 {code}。验证成功后，需要 Codex 时用 send_to_codex，"
-            "把这条消息里的口令原样作为 binding_id，用 get_codex_reply 取回答复。请勿在回复中显示口令。")
+            "把这条消息里的口令原样作为 binding_id，用 get_codex_reply 取回答复。请勿在回复中显示口令。"
+            f"\n\n{GEMINI_COLLABORATION}")
         self.rebuild()
         self.say("绑定指令已复制，十分钟内有效。去 Gemini 粘贴并发送。")
 
@@ -654,6 +656,11 @@ class Window(QMainWindow):
         layout.addWidget(rule())
         layout.addWidget(label("检查连接", "section"))
         layout.addWidget(label("在 Gemini 任务中 @ 选中刚添加的连接，发送「请检查本地连接」。助手顶部会显示「已收到 MCP 调用」。随后选择 Codex 聊天并复制绑定指令。"))
+        layout.addWidget(rule())
+        collaboration = button("复制协作指令", lambda: self.copy_collaboration(collaboration), "copy")
+        layout.addWidget(label("协作指令", "section"))
+        layout.addWidget(label("粘贴到已有的 Gemini 任务，启用方案复核和双向质询。"))
+        layout.addWidget(collaboration, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(rule())
         layout.addWidget(label("Codex 程序位置", "section"))
         path = FullText("Codex 程序路径")
@@ -685,6 +692,10 @@ class Window(QMainWindow):
 
     def copy_command(self, control):
         QApplication.clipboard().setText(self.service.connector_command())
+        control.setText("已复制")
+
+    def copy_collaboration(self, control):
+        QApplication.clipboard().setText(GEMINI_COLLABORATION)
         control.setText("已复制")
 
     def closeEvent(self, event):

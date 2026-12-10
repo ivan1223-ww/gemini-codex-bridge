@@ -12,6 +12,14 @@ from pathlib import Path, PureWindowsPath, PurePosixPath
 from codex_session import AppServer, OUTPUT_LIMIT, TurnStopped, resolve_codex, stop_process
 
 
+CODEX_COLLABORATION = (
+    "请独立核对任务的关键前提和建议方案。发现证据冲突、风险或更合适的方案时，请直接提出，"
+    "给出依据（代码位置、文档、测试或可复现观察）、替代方案及取舍。"
+    "如果某个答案会实质改变需求或实现方向，请把需要确认的问题集中列出，并说明你的建议。"
+    "能按合理假设继续的部分请照常完成，注明假设和未验证项。"
+)
+
+
 def chat_id(value):
     match = re.fullmatch(r"(?:codex://(?:threads|chats)/)?([0-9a-fA-F-]{36})/?", value.strip())
     if match:
@@ -229,7 +237,7 @@ class NativeChats:
                 db.execute("INSERT INTO native_requests VALUES (?,?,?,?,?,?,?,NULL)",
                            (identifier, thread, access_hash, request_id, hashed(task), latest.get("id"), "sending"))
             # Keep the durable receipt before the external side effect. A crash must never cause a resend.
-            message = f"[Gemini {identifier}]\n{task}"
+            message = f"[Gemini {identifier}]\n{task}\n\nCodex 协作要求\n{CODEX_COLLABORATION}"
             try:
                 run = subprocess.run([*(self.codex or resolve_codex()), "queue", "--thread", thread,
                                       "--message", message], capture_output=True, timeout=8,

@@ -27,15 +27,25 @@ TOOLS = [
          {"binding_id": BOUND, "job_id": field("string", "ID from send_to_codex")}, ["binding_id","job_id"]),
 ]
 TOOL_SCHEMAS = {entry["name"]: entry["inputSchema"] for entry in TOOLS}
+GEMINI_COLLABORATION = (
+    "与 Codex 协作时，转交前写清用户的目标、已知事实、约束、交付要求和待验证的假设。"
+    "明确请 Codex 独立核对，欢迎它质疑前提、指出风险和给出替代方案。\n"
+    "收到答复后，核对方案、证据和取舍。先用已知信息回应 Codex 的质询，判断它是否影响结论。"
+    "优先核对会改变结论的疑点；需要 Codex 补证时，在原任务范围内集中追问一轮。"
+    "需要改变需求或授权范围时，请用户决定。回复用户时，说明你的判断、依据、"
+    "仍待核实的问题和建议做法，有分歧时保留分歧。"
+)
 INSTRUCTIONS = (
     "Prepare a binding with bind_chat. After status=ready, use the same code from the user's message as binding_id. "
     "Only send a task when the user requests one. The first accepted task activates the binding. "
     "Use send_to_codex and get_codex_reply to communicate with the selected local Codex chat. "
     "Draft the user's task as text, send once, and query its ID for the final answer. "
     "Do not specify model, effort, workspace, or permissions. Do not use repository tools or other Codex tools. "
-    "Only completed is a deliverable. For queued, ask the user to keep the original Codex chat open if necessary. "
+    "A completed job can contain questions as well as results. Review the reply before reporting completion. "
+    "For queued, ask the user to keep the original Codex chat open if necessary. "
     "For sending/uncertain, check the same job and never resend with another ID. For mixed/detached/stopped, "
     "refer the user to the original chat. When paused, leave control with the user."
+    "\n\n" + GEMINI_COLLABORATION
 )
 
 
@@ -137,7 +147,7 @@ class Mailbox:
 class DesktopConnector:
     tools = TOOLS
     instructions = INSTRUCTIONS
-    server_info = {"name": "gemini-codex-desktop", "version": "0.6.1"}
+    server_info = {"name": "gemini-codex-desktop", "version": "0.6.2"}
 
     def __init__(self, mailbox):
         self.mailbox = mailbox

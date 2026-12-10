@@ -75,6 +75,10 @@ class NativeChatTest(unittest.TestCase):
         self.queue.assert_called_once()
         argv = self.queue.call_args.args[0]
         self.assertEqual(argv[:-1], ["codex", "queue", "--thread", self.thread, "--message"])
+        self.assertTrue(argv[-1].startswith(f"[Gemini {job['id']}]\nhello\n\n"))
+        self.assertIn("请独立核对任务的关键前提", argv[-1])
+        self.assertIn("替代方案及取舍", argv[-1])
+        self.assertNotIn(self.token, argv[-1])
         self.assertEqual(self.native.chats()[0]["effort"], "ultra")
         self.history.complete(user(argv[-1]), answer("progress", "commentary"), answer("requested"))
         self.history.complete(user("my unrelated follow-up"), answer("private answer"))

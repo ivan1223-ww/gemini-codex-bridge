@@ -1,6 +1,7 @@
 """Build the desktop bundle on the platform where it will be used."""
 
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,8 @@ import tempfile
 import sysconfig
 from importlib import metadata
 from pathlib import Path
+
+from desktop_protocol import DesktopConnector
 
 
 ROOT = Path(__file__).resolve().parent
@@ -64,6 +67,13 @@ def build():
         target = output / artifact
         if built.is_dir() and not any(built.rglob(platform_plugin)):
             raise SystemExit("The packaged app is missing its Qt window plugin.")
+        if sys.platform == "darwin":
+            info = built / "Contents" / "Info.plist"
+            version = DesktopConnector.server_info["version"]
+            plist = plistlib.loads(info.read_bytes())
+            plist.update(CFBundleVersion=version, CFBundleShortVersionString=version)
+            info.write_bytes(plistlib.dumps(plist))
+            subprocess.run(["codesign", "--force", "--sign", "-", str(built)], check=True)
         with tempfile.TemporaryDirectory(prefix=".package-", dir=output) as publish:
             finished = Path(publish) / artifact
             backup = Path(publish) / "previous"

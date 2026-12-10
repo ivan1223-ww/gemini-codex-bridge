@@ -33,6 +33,7 @@ def check_adapter(command, mailbox):
     version = os.environ.get("GEMINI_CODEX_EXPECTED_VERSION", "").removeprefix("v")
     if version:
         assert hello["serverInfo"]["version"] == version, hello["serverInfo"]
+    assert "有分歧时保留分歧" in hello["instructions"]
     assert {tool["name"] for tool in catalogue["tools"]} == {
         "connection_check", "bind_chat", "send_to_codex", "get_codex_reply"}
     def dispatch(name, arguments):

@@ -31,7 +31,7 @@ class DesktopFlowTest(unittest.TestCase):
                         if db.execute("SELECT 1 FROM desktop_heartbeat").fetchone():
                             break
                     time.sleep(.05)
-                requests = [("tools/list", {}),
+                requests = [("initialize", {"protocolVersion": "2025-11-25"}), ("tools/list", {}),
                             ("tools/call", {"name": "connection_check"}),
                             ("tools/call", {"name": "repo_read", "arguments": {"binding_id": "retired"}}),
                             ("tools/call", {"name": "bind_chat", "arguments": {"code": "retired"}})]
@@ -40,12 +40,15 @@ class DesktopFlowTest(unittest.TestCase):
                 result = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve().parents[1] /
                                         "desktop_protocol.py"), "--mailbox", str(svc.mailbox.path)],
                                         input=payload, text=True, capture_output=True, check=True, timeout=8)
-                replies = [json.loads(line)["result"] for line in result.stdout.splitlines()]
-                self.assertEqual({t["name"] for t in replies[0]["tools"]},
+                hello, tools, check, legacy, invalid_binding = [
+                    json.loads(line)["result"] for line in result.stdout.splitlines()]
+                self.assertIn("独立核对", hello["instructions"])
+                self.assertIn("有分歧时保留分歧", hello["instructions"])
+                self.assertEqual({t["name"] for t in tools["tools"]},
                                  {"connection_check", "bind_chat", "send_to_codex", "get_codex_reply"})
-                self.assertTrue(json.loads(replies[1]["content"][0]["text"])["connected"])
-                self.assertTrue(replies[2]["isError"])
-                self.assertTrue(replies[3]["isError"])
+                self.assertTrue(json.loads(check["content"][0]["text"])["connected"])
+                self.assertTrue(legacy["isError"])
+                self.assertTrue(invalid_binding["isError"])
                 with self.assertRaises(ValueError):
                     svc.dispatch("codex_session_send", {})
                 self.assertFalse((data / "projects").exists())

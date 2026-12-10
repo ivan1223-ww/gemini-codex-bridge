@@ -6,9 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
 from desktop import Window
+from desktop_protocol import GEMINI_COLLABORATION
 from desktop_service import DesktopService
 
 
@@ -57,6 +58,22 @@ class DesktopViewTest(unittest.TestCase):
                     self.assertEqual(window.empty_action.text(), "清除搜索")
                     window.empty_action.click()
                     self.assertEqual(window.selected, rows[0]["id"])
+                    with patch.object(QApplication, "clipboard") as clipboard:
+                        with patch.object(service.native, "issue", return_value="sample-code"):
+                            window.issue(window.selected)
+                            binding_text = clipboard.return_value.setText.call_args.args[0]
+                            self.assertIn("验证口令 sample-code", binding_text)
+                            self.assertIn(GEMINI_COLLABORATION, binding_text)
+
+                        def copy_from_settings(dialog):
+                            copy_button = next(control for control in dialog.findChildren(QPushButton)
+                                               if control.text() == "复制协作指令")
+                            copy_button.click()
+
+                        with patch.object(service, "connector_command", return_value="mcp command"), \
+                                patch.object(QDialog, "exec", new=copy_from_settings):
+                            window.setup()
+                        clipboard.return_value.setText.assert_called_with(GEMINI_COLLABORATION)
                     rows[0]["title"] = "完整聊天名称 " * 24
                     rows[0]["cwd"] += "/中文路径abcdefghijklmnopqrstuvwxyz" * 12
                     window.rebuild()
