@@ -15,6 +15,8 @@
 
 安装包随附 Python 与 Qt。请另外安装 Gemini 桌面端和支持 `codex queue` 的 Codex，并登录自己的账号。首次公开发行的 macOS 安装包未经 Apple 公证，Windows 安装程序未经 Authenticode 签名。下载页提供 SHA-256 校验值。
 
+v0.6.0 已在 Windows x64 和 Apple 芯片 Mac 的原生环境验证过安装和 MCP 通信。另用官方 Codex CLI 0.175.0、临时工作区和本地模拟模型，在两套系统上实际完成了发现原聊天、投递消息、取回匹配答复、暂停后继续手动聊天。Windows 上登录 Gemini 后的桌面授权流程尚未实测。[安装测试记录](https://github.com/ivan1223-ww/gemini-codex-bridge/actions/runs/48475798868) · [Codex 转接测试记录](https://github.com/ivan1223-ww/gemini-codex-bridge/actions/runs/48475958973)
+
 ## 第一次连接
 
 1. 在 Codex 桌面端选择工作区和模型，创建聊天并发出第一条消息。普通文件夹也可以作为工作区。
