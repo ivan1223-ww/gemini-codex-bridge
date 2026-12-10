@@ -76,8 +76,11 @@ class NativeChats:
                     status TEXT NOT NULL, result TEXT, UNIQUE(thread, access_hash, request_id)
                 );
             """)
-            if "project_id" not in {row[1] for row in db.execute("PRAGMA table_info(native_chats)")}:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(native_chats)")}
+            if "project_id" not in columns:
                 db.execute("ALTER TABLE native_chats ADD COLUMN project_id TEXT")
+            if "code_ready" not in columns:
+                db.execute("ALTER TABLE native_chats ADD COLUMN code_ready INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def reader(self, *, catalogue=False):
@@ -124,42 +127,44 @@ class NativeChats:
     def chats(self):
         with closing(self.connect()) as db:
             return [dict(row) for row in db.execute("""SELECT id,title,cwd,model,effort,project_id,paused,
-                access_hash IS NOT NULL AS linked FROM native_chats ORDER BY rowid DESC""")]
+                access_hash IS NOT NULL AS linked,
+                CASE WHEN code_until < ? THEN 'expired'
+                     WHEN code_ready=1 THEN 'ready'
+                     WHEN code_hash IS NOT NULL THEN 'waiting' END AS binding_stage
+                FROM native_chats ORDER BY rowid DESC""", (time.time(),))]
 
     def issue(self, identifier):
         code = "chat-" + secrets.token_urlsafe(16)
         with closing(self.connect()) as db, db:
-            updated = db.execute("UPDATE native_chats SET code_hash=?,code_until=? WHERE id=? AND paused=0",
+            updated = db.execute("UPDATE native_chats SET code_hash=?,code_until=?,code_ready=0 WHERE id=? AND paused=0",
                                  (hashed(code), time.time() + 600, identifier))
             if not updated.rowcount:
                 raise ValueError("请先恢复这个聊天的 Gemini 转接。")
         return code
 
     def redeem(self, code):
-        token = "native-" + secrets.token_urlsafe(24)
         with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("""SELECT id,title FROM native_chats WHERE code_hash=?
-                AND code_until>=? AND paused=0""", (hashed(code), time.time())).fetchone()
-            if not row:
+            updated = db.execute("""UPDATE native_chats SET code_ready=1 WHERE code_hash=?
+                AND code_until>=? AND paused=0""", (hashed(code), time.time()))
+            if not updated.rowcount:
                 raise ValueError("绑定指令已失效，请重新复制。")
-            db.execute("UPDATE native_chats SET access_hash=?,code_hash=NULL,code_until=NULL WHERE id=?",
-                       (hashed(token), row["id"]))
-        return {"binding_id": token, "title": row["title"], "mode": "native_chat",
-                "next_step": "Use send_to_codex and get_codex_reply only. This chat controls its own settings."}
+        return {"status": "ready",
+                "next_step": "Use the code from the user's message as binding_id. The first task activates the binding."}
 
     def pause(self, identifier, paused):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("UPDATE native_chats SET paused=?,code_hash=NULL,code_until=NULL WHERE id=?",
+            db.execute("UPDATE native_chats SET paused=?,code_hash=NULL,code_until=NULL,code_ready=0 WHERE id=?",
                        (int(paused), identifier))
             if paused:
                 db.execute("""UPDATE native_requests SET status='detached',result=NULL WHERE thread=?
                     AND status IN ('queued','running','sending','uncertain')""", (identifier,))
 
     @staticmethod
-    def authorized(db, token):
-        row = db.execute("SELECT * FROM native_chats WHERE access_hash=?", (hashed(token),)).fetchone()
+    def authorized(db, access_hash, *, allow_pending=False):
+        row = db.execute("""SELECT id,paused,access_hash FROM native_chats WHERE access_hash=?
+            OR (? AND code_hash=? AND code_ready=1 AND code_until>=?)""",
+                         (access_hash, allow_pending, access_hash, time.time())).fetchone()
         if not row or row["paused"]:
             raise ValueError("Gemini 转接已暂停或绑定已更换。请在连接助手查看。")
         return row
@@ -191,12 +196,13 @@ class NativeChats:
             raise ValueError("请提供任务正文和稳定的请求编号。")
         if len(task.encode("utf-16-le")) > 24_000:
             raise ValueError("任务过长，请缩短为 12000 个 UTF-16 单元以内。")
+        access_hash = hashed(token)
         with closing(self.connect()) as db:
-            thread = self.authorized(db, token)["id"]
+            thread = self.authorized(db, access_hash, allow_pending=True)["id"]
 
             def existing():
                 return db.execute("""SELECT * FROM native_requests WHERE thread=? AND access_hash=?
-                    AND request_id=?""", (thread, hashed(token), request_id)).fetchone()
+                    AND request_id=?""", (thread, access_hash, request_id)).fetchone()
 
             def previous(row):
                 if row["task_hash"] != hashed(task):
@@ -213,12 +219,15 @@ class NativeChats:
             identifier = uuid.uuid4().hex
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                self.authorized(db, token)
+                binding = self.authorized(db, access_hash, allow_pending=True)
                 row = existing()
                 if row:
                     return previous(row)
+                if binding["access_hash"] != access_hash:
+                    db.execute("""UPDATE native_chats SET access_hash=?,code_hash=NULL,code_until=NULL,code_ready=0
+                        WHERE id=?""", (access_hash, thread))
                 db.execute("INSERT INTO native_requests VALUES (?,?,?,?,?,?,?,NULL)",
-                           (identifier, thread, hashed(token), request_id, hashed(task), latest.get("id"), "sending"))
+                           (identifier, thread, access_hash, request_id, hashed(task), latest.get("id"), "sending"))
             # Keep the durable receipt before the external side effect. A crash must never cause a resend.
             message = f"[Gemini {identifier}]\n{task}"
             try:
@@ -230,16 +239,17 @@ class NativeChats:
                 status = "uncertain"
             with db:
                 db.execute("UPDATE native_requests SET status=? WHERE id=? AND status='sending'", (status, identifier))
-                self.authorized(db, token)
+                self.authorized(db, access_hash)
                 return self.receipt(existing())
 
     def reply(self, token, identifier):
+        access_hash = hashed(token)
         with closing(self.connect()) as db:
-            thread = self.authorized(db, token)["id"]
+            thread = self.authorized(db, access_hash)["id"]
 
             def current():
                 row = db.execute("SELECT * FROM native_requests WHERE id=? AND thread=? AND access_hash=?",
-                                 (identifier, thread, hashed(token))).fetchone()
+                                 (identifier, thread, access_hash)).fetchone()
                 if not row:
                     raise ValueError("该请求不属于当前绑定。")
                 return row
@@ -251,7 +261,7 @@ class NativeChats:
                 outcome = self.find_reply(server, thread, row)
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                self.authorized(db, token)
+                self.authorized(db, access_hash)
                 if outcome:
                     db.execute("""UPDATE native_requests SET status=?,result=? WHERE id=?
                         AND status IN ('sending','uncertain','queued','running')""", (*outcome, identifier))

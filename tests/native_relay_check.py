@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -43,10 +43,10 @@ class LocalModel(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
-def run():
+@contextmanager
+def codex_fixture(root):
     cli = resolve_codex()
     with ExitStack() as resources:
-        root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="Codex relay 测试 ")))
         home, workspace = root / "codex", root / "项目 workspace"
         home.mkdir()
         workspace.mkdir()
@@ -60,7 +60,7 @@ def run():
             '[model_providers.localtest]\nname="Local fixture"\n'
             f'base_url="http://127.0.0.1:{model.server_port}/v1"\nwire_api="responses"\n'
             'requires_openai_auth=false\nsupports_websockets=false\n', encoding="utf-8")
-        owner = AppServer(cli, workspace, 100, lambda: False)
+        owner = AppServer(cli, workspace, 180, lambda: False)
         resources.callback(owner.close, stop_process)
         owner.start(experimental=True)
         thread = owner.request("thread/start", {"cwd": str(workspace), "model": "fixture-model",
@@ -71,36 +71,70 @@ def run():
             return owner.wait_turn(thread, turn["turn"]["id"])
 
         expected = manual_turn("Seed isolated chat.")
-        service = DesktopService(root / "helper", root / "runtime", codex=cli)
-        service.start()
-        resources.callback(service.close)
-        _, rows = service.native.catalogue()
-        assert thread in {row["id"] for row in rows}, "Existing chat missing from workspace list"
-        service.native.attach(thread)
-        token = service.dispatch("bind_chat", {"code": service.native.issue(thread)})["binding_id"]
-        request = {"binding_id": token, "request_id": "native-check", "task": "Test Gemini handoff."}
-        receipt = service.dispatch("send_to_codex", request)
+        yield cli, owner, thread, manual_turn, expected
+
+
+def verify_relay(native, dispatch, owner, thread, manual_turn, expected):
+    _, rows = native.catalogue()
+    assert thread in {row["id"] for row in rows}, "Existing chat missing from workspace list"
+    native.attach(thread)
+
+    def prepare():
+        token = native.issue(thread)
+        response = dispatch("bind_chat", {"code": token})
+        assert response["status"] == "ready"
+        assert token not in json.dumps(response)
+        assert "binding_id" not in response
+        assert dispatch("bind_chat", {"code": token}) == response
+        return token
+
+    def exchange(token, request_id):
+        request = {"binding_id": token, "request_id": request_id, "task": "Test Gemini handoff."}
+        receipt = dispatch("send_to_codex", request)
         assert receipt["status"] == "queued", receipt["status"]
-        assert service.dispatch("send_to_codex", request)["id"] == receipt["id"]
+        assert dispatch("send_to_codex", request)["id"] == receipt["id"]
         queued = owner.request("thread/queue/list", {"threadId": thread})["data"]
         if queued:
             owner.request("thread/queue/start", {"threadId": thread, "queuedSubmissionId": queued[0]["id"]})
         query = {"binding_id": token, "job_id": receipt["id"]}
         for _ in range(20):
-            reply = service.dispatch("get_codex_reply", query)
+            reply = dispatch("get_codex_reply", query)
             if reply["status"] == "completed":
                 break
             time.sleep(.3)
         assert reply["status"] == "completed" and reply["result"] == expected, reply["status"]
-        service.native.pause(thread, True)
-        assert manual_turn("Manual follow-up.") == expected
-        try:
-            service.dispatch("get_codex_reply", query)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Paused relay returned a reply")
-        print("Verified original chat discovery, queue delivery, correlated reply and manual takeover.")
+        return query
+
+    previous = exchange(prepare(), "first-task")
+    replacement = prepare()
+    assert dispatch("get_codex_reply", previous)["result"] == expected
+    print("Verified the active binding still works while its replacement awaits a task.")
+    latest = exchange(replacement, "replacement-task")
+    try:
+        dispatch("get_codex_reply", previous)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("The replaced binding still returned a reply")
+    native.pause(thread, True)
+    assert manual_turn("Manual follow-up.") == expected
+    try:
+        dispatch("get_codex_reply", latest)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Paused relay returned a reply")
+    print("Verified original chat discovery, binding replacement, queue delivery, matching reply and manual takeover.")
+
+
+def run():
+    with tempfile.TemporaryDirectory(prefix="Codex relay 测试 ") as tmp, ExitStack() as resources:
+        root = Path(tmp)
+        cli, *fixture = resources.enter_context(codex_fixture(root))
+        service = DesktopService(root / "helper", root / "runtime", codex=cli)
+        service.start()
+        resources.callback(service.close)
+        verify_relay(service.native, service.dispatch, *fixture)
 
 
 if __name__ == "__main__":

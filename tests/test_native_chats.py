@@ -57,10 +57,11 @@ class NativeChatTest(unittest.TestCase):
         self.bind()
 
     def bind(self):
-        code = self.native.issue(self.thread)
-        self.token = self.service.dispatch("bind_chat", {"code": code})["binding_id"]
-        with self.assertRaises(ValueError):
-            self.service.dispatch("bind_chat", {"code": code})
+        self.token = self.native.issue(self.thread)
+        result = self.service.dispatch("bind_chat", {"code": self.token})
+        self.assertEqual(result["status"], "ready")
+        self.assertNotIn(self.token, str(result))
+        self.assertEqual(self.service.dispatch("bind_chat", {"code": self.token}), result)
 
     def send(self):
         return self.service.dispatch("send_to_codex", {"binding_id": self.token, "task": "hello", "request_id": "r1"})
@@ -95,10 +96,36 @@ class NativeChatTest(unittest.TestCase):
         self.assertEqual(self.reply(job)["status"], "detached")
         previous = self.token
         self.bind()
+        self.assertEqual(self.service.dispatch("get_codex_reply",
+                                              {"binding_id": previous, "job_id": job["id"]})["status"], "detached")
+        self.assertEqual(self.native.chats()[0]["binding_stage"], "ready")
+        self.history.turns[0]["status"] = "inProgress"
+        with self.assertRaisesRegex(ValueError, "上一条消息"):
+            self.send()
+        self.assertEqual(self.service.dispatch("get_codex_reply",
+                                              {"binding_id": previous, "job_id": job["id"]})["status"], "detached")
+        self.history.turns[0]["status"] = "completed"
+        replacement = self.send()
+        self.assertEqual(replacement["status"], "queued")
+        self.assertIsNone(self.native.chats()[0]["binding_stage"])
         with self.assertRaises(ValueError):
             self.service.dispatch("get_codex_reply", {"binding_id": previous, "job_id": job["id"]})
         with self.assertRaises(ValueError):
             self.reply(job)
+        with self.assertRaisesRegex(ValueError, "已失效"):
+            self.service.dispatch("bind_chat", {"code": self.token})
+
+    def test_expired_prepared_binding_preserves_active_binding(self):
+        job = self.send()
+        previous = self.token
+        self.bind()
+        with patch("native_chats.time.time", return_value=10**12):
+            self.assertEqual(self.native.chats()[0]["binding_stage"], "expired")
+            with self.assertRaises(ValueError):
+                self.send()
+            self.assertEqual(self.service.dispatch("get_codex_reply",
+                {"binding_id": previous, "job_id": job["id"]})["status"], "queued")
+        self.assertEqual(self.queue.call_count, 1)
 
     def test_mixed_turn_and_ambiguous_delivery(self):
         self.queue.side_effect = subprocess.TimeoutExpired(["codex"], 8)

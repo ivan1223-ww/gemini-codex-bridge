@@ -8,6 +8,10 @@ on:
         description: 'Optional release tag, e.g. v0.6.0 (main branch only)'
         required: false
         type: string
+      notes:
+        description: 'Optional release notes'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -24,11 +28,16 @@ jobs:
     env:
       PYTHONUTF8: '1'
       QT_QPA_PLATFORM: offscreen
+      GEMINI_CODEX_EXPECTED_VERSION: ${{ inputs.version || github.ref_type == 'tag' && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global @openai/codex@0.175.0
       - run: python -m pip install -r desktop-requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: python build_desktop.py
@@ -85,9 +94,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version || github.ref_name }}
           SOURCE_COMMIT: ${{ github.sha }}
+          RELEASE_NOTES: ${{ inputs.notes }}
         run: |
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           sha256sum *.dmg *-Setup.exe > SHA256SUMS.txt
+          if [ -z "$RELEASE_NOTES" ]; then
+            RELEASE_NOTES='macOS（Apple 芯片）请选择 DMG，Windows（x64）请选择 Setup.exe。两个安装包均通过安装后本地 MCP 通信和 Codex 聊天转接测试。'
+          fi
           gh release create "$VERSION" --target "$SOURCE_COMMIT" --title "Gemini + Codex $VERSION" \
-            --notes 'macOS（Apple 芯片）请选择 DMG，Windows（x64）请选择 Setup.exe。两个安装包均通过安装后本地 MCP 通信测试。本版本未进行 Apple 公证或 Windows 代码签名。' \
+            --notes "$RELEASE_NOTES" \
             ./*.dmg ./*-Setup.exe SHA256SUMS.txt

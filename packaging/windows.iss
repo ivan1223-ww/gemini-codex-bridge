@@ -1,7 +1,7 @@
 [Setup]
 AppId={{1A8A203B-012A-46FC-8712-2751A58C2D91}
 AppName=Gemini + Codex
-AppVersion=0.6.0
+AppVersion=0.6.1
 AppPublisher=Gemini Codex Bridge contributors
 AppPublisherURL=https://github.com/ivan1223-ww/gemini-codex-bridge
 DefaultDirName={localappdata}\Programs\GeminiCodex

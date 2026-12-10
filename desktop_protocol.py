@@ -13,10 +13,11 @@ from pathlib import Path
 from mcp_transport import field, serve, tool, validate_arguments
 
 
-BOUND = field("string", "Binding ID returned by bind_chat. Reuse the same ID in this Gemini chat.")
+BOUND = field("string", "The exact code the user supplied to bind_chat, or the binding ID from an earlier version.")
 TOOLS = [
     tool("connection_check", "Verify that the desktop app is reachable. No chat binding or project access is required.", {}),
-    tool("bind_chat", "Redeem the one-time code supplied by the user for this Gemini chat.",
+    tool("bind_chat", "Prepare this Gemini chat to relay tasks using the code the user supplied. "
+         "A ready response confirms the code can be used as binding_id.",
          {"code": field("string", "Code copied from the local desktop app")}, ["code"], readonly=False),
     tool("send_to_codex", "Send one text message to the user's existing Codex chat. Use the same request_id on retry.",
          {"binding_id": BOUND, "task": field("string", "Task text for this chat"),
@@ -27,7 +28,8 @@ TOOLS = [
 ]
 TOOL_SCHEMAS = {entry["name"]: entry["inputSchema"] for entry in TOOLS}
 INSTRUCTIONS = (
-    "Redeem the user's one-time code with bind_chat and reuse its binding_id in this conversation. "
+    "Prepare a binding with bind_chat. After status=ready, use the same code from the user's message as binding_id. "
+    "Only send a task when the user requests one. The first accepted task activates the binding. "
     "Use send_to_codex and get_codex_reply to communicate with the selected local Codex chat. "
     "Draft the user's task as text, send once, and query its ID for the final answer. "
     "Do not specify model, effort, workspace, or permissions. Do not use repository tools or other Codex tools. "
@@ -135,7 +137,7 @@ class Mailbox:
 class DesktopConnector:
     tools = TOOLS
     instructions = INSTRUCTIONS
-    server_info = {"name": "gemini-codex-desktop", "version": "0.6.0"}
+    server_info = {"name": "gemini-codex-desktop", "version": "0.6.1"}
 
     def __init__(self, mailbox):
         self.mailbox = mailbox

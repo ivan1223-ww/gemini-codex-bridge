@@ -515,13 +515,27 @@ class Window(QMainWindow):
         self.cwd.setPlainText(row["cwd"])
         self.thread.setPlainText(identifier)
         paused, linked = bool(row.get("paused")), bool(row.get("linked"))
-        self.badge.setText("已暂停" if paused else "已绑定" if linked else "未绑定")
+        stage = row.get("binding_stage")
+        stage_text = {
+            "waiting": ("等待 Gemini 验证", "请在目标 Gemini 任务中粘贴刚复制的指令。"),
+            "ready": ("等待首条任务", "Gemini 已验证口令。首次把任务交给 Codex 时，新绑定会生效。"),
+            "expired": ("口令已过期", "请重新复制绑定指令，旧口令已过期。"),
+        }
+        self.badge.setText("已暂停" if paused else stage_text[stage][0] if stage else "已绑定" if linked else "未绑定")
         self.badge.setProperty("state", "paused" if paused else "linked" if linked else "unbound")
         self.badge.style().unpolish(self.badge)
         self.badge.style().polish(self.badge)
-        self.description.setText("你可以在 Codex 原聊天继续。已送入队列的消息可在那里停止或移除。" if paused else
-                                 "Gemini 会把需求转到这个聊天，并取回对应答复。" if linked else
-                                 "将这条 Codex 聊天接到一个 Gemini 任务。复制指令后，在该任务中选中本地连接并发送。")
+        if paused:
+            description = "你可以在 Codex 原聊天继续。已送入队列的消息可在那里停止或移除。"
+        elif stage:
+            description = stage_text[stage][1]
+            if linked:
+                description += " 现有绑定仍可使用。"
+        elif linked:
+            description = "Gemini 会把需求转到这个聊天，并取回对应答复。"
+        else:
+            description = "复制指令后，在目标 Gemini 任务中选中本地连接并发送。"
+        self.description.setText(description)
         self.primary.setText("恢复转接" if paused else "暂停转接" if linked else "复制绑定指令")
         self.primary.setIcon(icon("link" if paused else "pause" if linked else "copy", "white"))
         self.primary.setEnabled(self.pending is None)
@@ -613,8 +627,9 @@ class Window(QMainWindow):
             self.say("已切换聊天。请选择当前聊天的绑定操作。")
             return
         code = self.native.issue(identifier)
-        QApplication.clipboard().setText(f"请用 Gemini + Codex 的 bind_chat 绑定本对话，口令 {code}。"
-            "需要 Codex 时用 send_to_codex 转交需求，用 get_codex_reply 取回本次答复。")
+        QApplication.clipboard().setText(
+            f"请用 Gemini + Codex 的 bind_chat 验证口令 {code}。验证成功后，需要 Codex 时用 send_to_codex，"
+            "把这条消息里的口令原样作为 binding_id，用 get_codex_reply 取回答复。请勿在回复中显示口令。")
         self.rebuild()
         self.say("绑定指令已复制，十分钟内有效。去 Gemini 粘贴并发送。")
 

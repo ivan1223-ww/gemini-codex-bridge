@@ -17,22 +17,22 @@
 | macOS，Apple 芯片 | 下载 `GeminiCodex-macOS-arm64.dmg`，打开后把助手拖入 Applications。 |
 | Windows，Intel 或 AMD 64 位 | 下载 `GeminiCodex-Windows-x64-Setup.exe`，按提示安装，然后从开始菜单打开。安装在当前用户目录。 |
 
-安装包随附 Python 与 Qt。请另外安装 Gemini 桌面端和支持 `codex queue` 的 Codex，并登录自己的账号。首次公开发行的 macOS 安装包未经 Apple 公证，Windows 安装程序未经 Authenticode 签名。下载页提供 SHA-256 校验值。
+安装包随附 Python 与 Qt。请另外安装 Gemini 桌面端和支持 `codex queue` 的 Codex，并登录自己的账号。macOS 安装包未经 Apple 公证，Windows 安装程序未经 Authenticode 签名。下载页提供 SHA-256 校验值。
 
-v0.6.0 已在 Windows x64 和 Apple 芯片 Mac 的原生环境验证过安装和 MCP 通信。另用官方 Codex CLI 0.175.0、临时工作区和本地模拟模型，在两套系统上实际完成了发现原聊天、投递消息、取回匹配答复、暂停后继续手动聊天。Windows 上登录 Gemini 后的桌面授权流程尚未实测。[安装测试记录](https://github.com/ivan1223-ww/gemini-codex-bridge/actions/runs/48475798868) · [Codex 转接测试记录](https://github.com/ivan1223-ww/gemini-codex-bridge/actions/runs/48475958973)
+每次发布都会在 Windows x64 和 Apple 芯片 Mac 的原生环境安装助手，并从打包的连接器用官方 Codex CLI、临时工作区和本地模拟模型验证绑定、换绑和任务收发。v0.6.1 还在 Mac 上登录 Gemini 桌面端实测了绑定与任务转接。Windows 上的 Gemini 桌面授权流程尚未实测。[安装测试记录](https://github.com/ivan1223-ww/gemini-codex-bridge/actions/workflows/release.yml)
 
 ## 第一次连接
 
 1. 在 Codex 桌面端选择工作区和模型，创建聊天并发出第一条消息。普通文件夹也可以作为工作区。
 2. 打开助手，点右上角的 **配置 Gemini**，复制 MCP 命令。在 Gemini 桌面端的 **自定义 → 关联应用 → ＋自定义 → 本地 MCP** 粘贴，然后在权限页确认关联。该操作每台电脑做一次。
 3. 在 Gemini 任务中用 **@** 选中刚添加的连接，发送「请检查本地连接」。助手顶部出现 **已收到 MCP 调用**，表示这个连接实际用过一次。
-4. 在助手左侧按工作区找到 Codex 原聊天，点 **复制绑定指令**，十分钟内粘贴到目标 Gemini 任务并发送。现在可以直接说「把这个需求交给 Codex，拿到结果后用中文总结」。换项目时，选择那个工作区的聊天即可。
+4. 在助手左侧按工作区找到 Codex 原聊天，点 **复制绑定指令**，粘贴到目标 Gemini 任务。助手显示 **等待首条任务** 后，在复制指令后的十分钟内发送首条任务。助手接受任务后，绑定正式生效。
 
 ## 使用中
 
 - 助手和接收任务的 Codex 聊天应保持打开。任务长时间排队时，到 Codex 原聊天查看队列，必要时从队列启动消息。
 - **暂停转接**可以随时把操作交回自己。已经送进 Codex 队列的消息可以在那里停止或移除。助手只回传与这次任务匹配的答复；同一轮混入手动消息时，请到原聊天阅读结果。
-- 要使用 `xhigh` 或 `ultra`，在 Codex 原聊天里选择。助手显示最近读到的设置。重新绑定会撤销原绑定凭证。
+- 要使用 `xhigh` 或 `ultra`，在 Codex 原聊天里选择。助手显示最近读到的设置。换绑时，旧绑定可以用到新对话的首条任务被助手接受为止。
 - Windows 使用本机的 Codex 和工作区。助手优先查找 PATH 中的 `codex.exe`，也支持官方 npm 安装和 Node。找不到时，在 **连接设置 → Codex 程序位置** 选择原生 `codex.exe`。两个桌面应用须使用同一用户环境。Gemini 是否提供本地 MCP 入口取决于你安装的桌面版本。
 - MCP 通过本地 STDIO 和当前用户的临时目录通信，无需端口、隧道或公网域名。Gemini、Codex 各自按自己的账号处理模型请求。请把绑定口令只发给你要使用的 Gemini 任务。
 
