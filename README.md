@@ -1,6 +1,10 @@
 # Gemini + Codex 本地连接助手
 
-在 Gemini 桌面端谈需求，让它把任务送到你选好的 Codex 聊天，再把答复带回来。工作区、模型、推理档位和文件权限沿用这条 Codex 聊天的设置。聊天记录在各自的 App 侧边栏查看。
+如果你订阅了 Google AI Pro，Antigravity（反重力）的额度不够用，又习惯在 Gemini 里谈需求，可以让 Gemini 桌面端指挥你自己的 Codex 干活。
+
+选好一条 Codex 聊天，在 Gemini 里说「让 Codex 看看这次改动有没有漏掉边界情况」。Gemini 会把任务发到那条聊天，等 Codex 审完，再把结果带回来。写代码也可以这样交给 Codex；想自己接手时，直接回到原聊天继续。
+
+助手通过本地 MCP 连接两个桌面 App。Codex 使用你已登录的账号，工作区、模型、推理档位和文件权限都沿用原聊天的设置。
 
 [下载安装包](https://github.com/ivan1223-ww/gemini-codex-bridge/releases/latest) · [查看构建和安装测试](https://github.com/ivan1223-ww/gemini-codex-bridge/actions/workflows/release.yml)
 
